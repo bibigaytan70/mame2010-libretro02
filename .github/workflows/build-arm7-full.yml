@@ -16,16 +16,19 @@ jobs:
       - name: Install host build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential unzip wget zip python3
+          sudo apt-get install -y build-essential unzip zip python3
 
-      - name: Download & Setup Android NDK r17c
+      - name: Setup Pre-installed Android NDK (ARMv7 Toolchain)
         run: |
-          wget -q https://google.com
-          unzip -q android-ndk-r17c-linux-x86_64.zip -d /opt
-          /opt/android-ndk-r17c/build/tools/make_standalone_toolchain.py \
-            --arch arm \
-            --api 21 \
-            --install-dir /opt/android-toolchain-arm
+          NDK_DIR=$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n 1)
+          echo "Using NDK at: $NDK_DIR"
+          mkdir -p /opt/android-toolchain-arm/bin
+          TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          ln -sf "$TOOLCHAIN/armv7a-linux-androideabi21-clang" /opt/android-toolchain-arm/bin/arm-linux-androideabi-gcc
+          ln -sf "$TOOLCHAIN/armv7a-linux-androideabi21-clang++" /opt/android-toolchain-arm/bin/arm-linux-androideabi-g++
+          ln -sf "$TOOLCHAIN/llvm-ar" /opt/android-toolchain-arm/bin/arm-linux-androideabi-ar
+          ln -sf "$TOOLCHAIN/llvm-strip" /opt/android-toolchain-arm/bin/arm-linux-androideabi-strip
+          ln -sf "$TOOLCHAIN/llvm-nm" /opt/android-toolchain-arm/bin/arm-linux-androideabi-nm
 
       - name: Patch 1 - Enable Universal Save States (FBNeo style)
         run: |
@@ -62,11 +65,9 @@ jobs:
                   with open(path, "r", encoding="utf-8", errors="ignore") as f:
                       content = f.read()
                   if "retro_serialize(" in content:
-                      # Añadir includes necesarios si faltan
                       if '#include "state.h"' not in content:
                           content = '#include "state.h"\n#include "fileio.h"\n' + content
 
-                      # Reemplazar retro_serialize_size
                       content = re.sub(
                           r'size_t\s+retro_serialize_size\s*\(\s*void\s*\)\s*\{[^}]*\}',
                           '''size_t retro_serialize_size(void)
@@ -77,7 +78,6 @@ jobs:
                           flags=re.DOTALL
                       )
 
-                      # Reemplazar retro_serialize
                       content = re.sub(
                           r'bool\s+retro_serialize\s*\(\s*void\s*\*\s*data\s*,\s*size_t\s+size\s*\)\s*\{[^}]*\}',
                           '''bool retro_serialize(void *data, size_t size)
@@ -95,7 +95,6 @@ jobs:
                           flags=re.DOTALL
                       )
 
-                      # Reemplazar retro_unserialize
                       content = re.sub(
                           r'bool\s+retro_unserialize\s*\(\s*const\s+void\s*\*\s*data\s*,\s*size_t\s+size\s*\)\s*\{[^}]*\}',
                           '''bool retro_unserialize(const void *data, size_t size)
