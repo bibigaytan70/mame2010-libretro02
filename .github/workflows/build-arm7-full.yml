@@ -125,9 +125,22 @@ jobs:
 
       - name: Build native host tools (makelist / file2str)
         run: |
-          make NATIVE=1 tools -j$(nproc)
+          make NATIVE=1 -j$(nproc) \
+            obj/retro/build/makelist \
+            obj/retro/build/file2str \
+            obj/retro/build/png2bdc \
+            obj/retro/build/verinfo \
+            obj/retro/build/m68kmake \
+            obj/retro/build/tmsmake || \
+          make NATIVE=1 -j$(nproc) \
+            obj/retro64/build/makelist \
+            obj/retro64/build/file2str \
+            obj/retro64/build/png2bdc \
+            obj/retro64/build/verinfo \
+            obj/retro64/build/m68kmake \
+            obj/retro64/build/tmsmake
           mkdir -p prec-build
-          cp -R obj/retro64/build/* prec-build/
+          cp -R obj/retro*/build/* prec-build/
           rm -rf obj
 
       - name: Build MAME 2010 Core (ARMv7 NEON + 3D + SaveStates)
