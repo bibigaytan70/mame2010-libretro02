@@ -1,0 +1,149 @@
+name: Build MAME 2010 Android ARMv7 (NEON + 3D Boost + FBNeo SaveStates)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ master, main ]
+
+jobs:
+  build-armv7:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential unzip wget zip python3
+
+      - name: Download & Setup Android NDK r17c
+        run: |
+          wget -q https://google.com
+          unzip -q android-ndk-r17c-linux-x86_64.zip -d /opt
+          /opt/android-ndk-r17c/build/tools/make_standalone_toolchain.py \
+            --arch arm \
+            --api 21 \
+            --install-dir /opt/android-toolchain-arm
+
+      - name: Patch 1 - Enable Universal Save States (FBNeo style)
+        run: |
+          python3 - << 'EOF'
+          import re
+
+          # 1. Forzar GAME_SUPPORTS_SAVE en todos los drivers (src/emu/driver.h)
+          with open("src/emu/driver.h", "r", encoding="utf-8", errors="ignore") as f:
+              driver_h = f.read()
+          if "GAME_SUPPORTS_SAVE" in driver_h and "GAME_ORIG" not in driver_h:
+              driver_h = driver_h.replace("#define GAME(", "#define GAME_ORIG(")
+              driver_h += """
+          #undef GAME
+          #define GAME(YEAR,NAME,PARENT,MACHINE,INPUT,INIT,MONITOR,COMPANY,FULLNAME,FLAGS) \\
+              GAME_ORIG(YEAR,NAME,PARENT,MACHINE,INPUT,INIT,MONITOR,COMPANY,FULLNAME,(FLAGS) | GAME_SUPPORTS_SAVE)
+          """
+              with open("src/emu/driver.h", "w", encoding="utf-8") as f:
+                  f.write(driver_h)
+
+          # 2. Eliminar bloqueo por flag en src/emu/state.c
+          with open("src/emu/state.c", "r", encoding="utf-8", errors="ignore") as f:
+              state_c = f.read()
+          state_c = re.sub(
+              r'if\s*\(\s*\(machine->gamedrv->flags\s*&\s*GAME_SUPPORTS_SAVE\)\s*==\s*0\s*\)',
+              'if (0)',
+              state_c
+          )
+          with open("src/emu/state.c", "w", encoding="utf-8") as f:
+              f.write(state_c)
+
+          # 3. Implementar retro_serialize / retro_unserialize en memoria RAM en libretro.cpp
+          for path in ["src/osd/retro/libretro.cpp", "src/osd/retro/osinline.h"]:
+              try:
+                  with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                      content = f.read()
+                  if "retro_serialize(" in content:
+                      # Añadir includes necesarios si faltan
+                      if '#include "state.h"' not in content:
+                          content = '#include "state.h"\n#include "fileio.h"\n' + content
+
+                      # Reemplazar retro_serialize_size
+                      content = re.sub(
+                          r'size_t\s+retro_serialize_size\s*\(\s*void\s*\)\s*\{[^}]*\}',
+                          '''size_t retro_serialize_size(void)
+          {
+              return 16 * 1024 * 1024;
+          }''',
+                          content,
+                          flags=re.DOTALL
+                      )
+
+                      # Reemplazar retro_serialize
+                      content = re.sub(
+                          r'bool\s+retro_serialize\s*\(\s*void\s*\*\s*data\s*,\s*size_t\s+size\s*\)\s*\{[^}]*\}',
+                          '''bool retro_serialize(void *data, size_t size)
+          {
+              if (!data || size == 0) return false;
+              memset(data, 0, size);
+              mame_file *fp = NULL;
+              file_error filerr = mame_fopen_ram(data, (UINT32)size, OPEN_FLAG_WRITE, &fp);
+              if (filerr != FILERR_NONE || !fp) return false;
+              state_save_error err = state_save_write_file(Machine, fp);
+              mame_fclose(fp);
+              return (err == STATERR_NONE);
+          }''',
+                          content,
+                          flags=re.DOTALL
+                      )
+
+                      # Reemplazar retro_unserialize
+                      content = re.sub(
+                          r'bool\s+retro_unserialize\s*\(\s*const\s+void\s*\*\s*data\s*,\s*size_t\s+size\s*\)\s*\{[^}]*\}',
+                          '''bool retro_unserialize(const void *data, size_t size)
+          {
+              if (!data || size == 0) return false;
+              mame_file *fp = NULL;
+              file_error filerr = mame_fopen_ram(data, (UINT32)size, OPEN_FLAG_READ, &fp);
+              if (filerr != FILERR_NONE || !fp) return false;
+              state_save_error err = state_save_read_file(Machine, fp);
+              mame_fclose(fp);
+              return (err == STATERR_NONE);
+          }''',
+                          content,
+                          flags=re.DOTALL
+                      )
+
+                      with open(path, "w", encoding="utf-8") as f:
+                          f.write(content)
+                      print(f"Patched save states in {path}")
+              except FileNotFoundError:
+                  pass
+          EOF
+
+      - name: Patch 2 - Optimize Makefile for ARMv7 NEON & 3D Performance
+        run: |
+          sed -i 's/-O2/-O3/g' Makefile
+          sed -i 's/PLATCFLAGS += -march=armv7-a -mfpu=neon -mfloat-abi=softfp/PLATCFLAGS += -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -O3 -ffast-math -funsafe-math-optimizations -ftree-vectorize -fomit-frame-pointer -fstrict-aliasing -fno-signed-zeros -fno-trapping-math/g' Makefile
+
+      - name: Build native buildtools
+        run: |
+          make NATIVE=1 buildtools -j$(nproc)
+
+      - name: Build MAME 2010 Core (ARMv7 NEON + 3D + SaveStates)
+        env:
+          PATH: /opt/android-toolchain-arm/bin:${{ env.PATH }}
+        run: |
+          make platform=android NATIVE=0 OPTIMIZE=3 HAVE_NEON=1 FORCE_DRC_C_BACKEND=1 \
+            ARCHOPTS="-march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -ffast-math -funsafe-math-optimizations -ftree-vectorize -fomit-frame-pointer" \
+            -j$(nproc)
+
+      - name: Strip binary & verify exported symbols
+        run: |
+          /opt/android-toolchain-arm/bin/arm-linux-androideabi-strip --strip-unneeded mame2010_libretro_android.so
+          /opt/android-toolchain-arm/bin/arm-linux-androideabi-nm -D mame2010_libretro_android.so | grep retro_serialize
+          ls -lh mame2010_libretro_android.so
+
+      - name: Upload compiled core artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mame2010_libretro_android_armv7_neon_savestates
+          path: mame2010_libretro_android.so
