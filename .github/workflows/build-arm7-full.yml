@@ -16,7 +16,7 @@ jobs:
       - name: Install host build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential unzip zip python3
+          sudo apt-get install -y build-essential unzip zip python3 zlib1g-dev
 
       - name: Setup Pre-installed Android NDK (ARMv7 Toolchain)
         run: |
@@ -33,7 +33,7 @@ jobs:
       - name: Patch 1 - Enable Universal Save States (FBNeo style)
         run: |
           python3 - << 'EOF'
-          import re
+          import os, re
 
           # 1. Forzar GAME_SUPPORTS_SAVE en todos los drivers (src/emu/driver.h)
           with open("src/emu/driver.h", "r", encoding="utf-8", errors="ignore") as f:
@@ -59,17 +59,38 @@ jobs:
           with open("src/emu/state.c", "w", encoding="utf-8") as f:
               f.write(state_c)
 
-          # 3. Implementar retro_serialize / retro_unserialize SOLO en src/osd/retro/libretro.cpp
-          path = "src/osd/retro/libretro.cpp"
-          with open(path, "r", encoding="utf-8", errors="ignore") as f:
+          # 3. Localizar el archivo en src/osd/retro/ que define retro_serialize
+          target_file = None
+          for root, _, files in os.walk("src/osd/retro"):
+              for fn in files:
+                  if fn.endswith((".c", ".cpp")):
+                      full = os.path.join(root, fn)
+                      with open(full, "r", encoding="utf-8", errors="ignore") as f:
+                          txt = f.read()
+                      if "retro_serialize(" in txt:
+                          target_file = full
+                          break
+              if target_file:
+                  break
+
+          if not target_file:
+              raise RuntimeError("No se encontró retro_serialize en src/osd/retro")
+
+          print("Target libretro file:", target_file)
+          with open(target_file, "r", encoding="utf-8", errors="ignore") as f:
               content = f.read()
 
-          if '#include "state.h"' not in content:
-              content = '#include "state.h"\n#include "fileio.h"\n' + content
+          # Insertar includes justo antes de retro_serialize_size para no romper headers previos
+          includes_block = '''
+          #include "state.h"
+          #include "fileio.h"
+          extern running_machine *Machine;
+          '''
 
           content = re.sub(
               r'size_t\s+retro_serialize_size\s*\(\s*void\s*\)\s*\{[^}]*\}',
-              '''size_t retro_serialize_size(void)
+              includes_block + '''
+          size_t retro_serialize_size(void)
           {
               return 16 * 1024 * 1024;
           }''',
@@ -81,7 +102,7 @@ jobs:
               r'bool\s+retro_serialize\s*\(\s*void\s*\*\s*data\s*,\s*size_t\s+size\s*\)\s*\{[^}]*\}',
               '''bool retro_serialize(void *data, size_t size)
           {
-              if (!data || size == 0) return false;
+              if (!data || size == 0 || !Machine) return false;
               memset(data, 0, size);
               mame_file *fp = NULL;
               file_error filerr = mame_fopen_ram(data, (UINT32)size, OPEN_FLAG_WRITE, &fp);
@@ -98,7 +119,7 @@ jobs:
               r'bool\s+retro_unserialize\s*\(\s*const\s+void\s*\*\s*data\s*,\s*size_t\s+size\s*\)\s*\{[^}]*\}',
               '''bool retro_unserialize(const void *data, size_t size)
           {
-              if (!data || size == 0) return false;
+              if (!data || size == 0 || !Machine) return false;
               mame_file *fp = NULL;
               file_error filerr = mame_fopen_ram(data, (UINT32)size, OPEN_FLAG_READ, &fp);
               if (filerr != FILERR_NONE || !fp) return false;
@@ -110,9 +131,9 @@ jobs:
               flags=re.DOTALL
           )
 
-          with open(path, "w", encoding="utf-8") as f:
+          with open(target_file, "w", encoding="utf-8") as f:
               f.write(content)
-          print("Patched save states in libretro.cpp")
+          print("Patched save states successfully in", target_file)
           EOF
 
       - name: Patch 2 - Optimize Makefile for ARMv7 NEON & 3D Performance
