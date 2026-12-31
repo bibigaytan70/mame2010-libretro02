@@ -30,16 +30,16 @@ jobs:
           ln -sf "$TOOLCHAIN/llvm-strip" /opt/android-toolchain-arm/bin/arm-linux-androideabi-strip
           ln -sf "$TOOLCHAIN/llvm-nm" /opt/android-toolchain-arm/bin/arm-linux-androideabi-nm
 
-      - name: Patch 1 - Fix retromain.c header & Enable Universal Save States (FBNeo style)
+      - name: Patch 1 - Fix path_default_slash & Enable Universal Save States (FBNeo style)
         run: |
           python3 - << 'EOF'
           import os, re
 
-          # 0. Corregir path_default_slash en src/osd/retro/retromain.c
+          # 0. Definir path_default_slash() directamente en src/osd/retro/retromain.c
           with open("src/osd/retro/retromain.c", "r", encoding="utf-8", errors="ignore") as f:
               rm = f.read()
-          if "file/file_path.h" not in rm:
-              rm = '#include <file/file_path.h>\n' + rm
+          if "path_default_slash(void)" not in rm:
+              rm = 'static inline const char *path_default_slash(void) { return "/"; }\n' + rm
               with open("src/osd/retro/retromain.c", "w", encoding="utf-8") as f:
                   f.write(rm)
 
