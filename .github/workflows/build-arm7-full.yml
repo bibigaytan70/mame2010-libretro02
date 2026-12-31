@@ -80,7 +80,6 @@ jobs:
           with open(target_file, "r", encoding="utf-8", errors="ignore") as f:
               content = f.read()
 
-          # Insertar includes justo antes de retro_serialize_size para no romper headers previos
           includes_block = '''
           #include "state.h"
           #include "fileio.h"
@@ -144,7 +143,14 @@ jobs:
       - name: Build native host makelist tool directly
         run: |
           mkdir -p prec-build
-          gcc -O2 -Isrc/osd -Isrc/lib/util src/build/makelist.c src/lib/util/corefile.c src/lib/util/corestr.c src/lib/util/unicode.c src/lib/util/astring.c -o prec-build/makelist -lz
+          MAKELIST_SRC=$(find src -name "makelist.c" | head -n 1)
+          echo "Found makelist at: $MAKELIST_SRC"
+          g++ -O2 -DINLINE="static inline" \
+            -Isrc/osd -Isrc/osd/retro -Isrc/emu -Isrc/lib/util \
+            "$MAKELIST_SRC" \
+            src/lib/util/corefile.c src/lib/util/corestr.c src/lib/util/unicode.c src/lib/util/astring.c \
+            src/osd/retro/retrofile.c src/osd/retro/retrodir.c src/osd/retro/retromisc.c src/osd/retro/retrosync.c src/osd/retro/retrowork.c \
+            -o prec-build/makelist -lz -lpthread
           ls -lh prec-build/makelist
 
       - name: Build MAME 2010 Core (ARMv7 NEON + 3D + SaveStates)
