@@ -30,6 +30,21 @@ jobs:
           ln -sf "$TOOLCHAIN/llvm-strip" /opt/android-toolchain-arm/bin/arm-linux-androideabi-strip
           ln -sf "$TOOLCHAIN/llvm-nm" /opt/android-toolchain-arm/bin/arm-linux-androideabi-nm
 
+      - name: Build native host buildtools BEFORE patching
+        run: |
+          make NATIVE=1 PTR64=1 -j$(nproc) &
+          MAKE_PID=$!
+          while [ -z "$(ls -A obj/retro64/build 2>/dev/null)" ] && kill -0 $MAKE_PID 2>/dev/null; do
+            sleep 1
+          done
+          sleep 3
+          kill $MAKE_PID 2>/dev/null || true
+          wait $MAKE_PID 2>/dev/null || true
+          mkdir -p prec-build
+          cp -R obj/retro64/build/* prec-build/
+          ls -lh prec-build/
+          rm -rf obj
+
       - name: Patch 1 - Enable Universal Save States (FBNeo style)
         run: |
           python3 - << 'EOF'
@@ -139,19 +154,6 @@ jobs:
         run: |
           sed -i 's/-O2/-O3/g' Makefile
           sed -i 's/PLATCFLAGS += -march=armv7-a -mfpu=neon -mfloat-abi=softfp/PLATCFLAGS += -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -O3 -ffast-math -funsafe-math-optimizations -ftree-vectorize -fomit-frame-pointer -fstrict-aliasing -fno-signed-zeros -fno-trapping-math/g' Makefile
-
-      - name: Build native host makelist tool directly
-        run: |
-          mkdir -p prec-build
-          MAKELIST_SRC=$(find src -name "makelist.c" | head -n 1)
-          echo "Found makelist at: $MAKELIST_SRC"
-          g++ -O2 -DINLINE="static inline" \
-            -Isrc/osd -Isrc/osd/retro -Isrc/emu -Isrc/lib/util \
-            "$MAKELIST_SRC" \
-            src/lib/util/corefile.c src/lib/util/corestr.c src/lib/util/unicode.c src/lib/util/astring.c \
-            src/osd/retro/retrofile.c src/osd/retro/retrodir.c src/osd/retro/retromisc.c src/osd/retro/retrosync.c src/osd/retro/retrowork.c \
-            -o prec-build/makelist -lz -lpthread
-          ls -lh prec-build/makelist
 
       - name: Build MAME 2010 Core (ARMv7 NEON + 3D + SaveStates)
         env:
