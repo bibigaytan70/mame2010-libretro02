@@ -150,12 +150,12 @@ jobs:
 
       - name: Build native host buildtools
         run: |
-          make NATIVE=1 PTR64=1 -j$(nproc) &
+          make NATIVE=1 PTR64=1 maketree emulator -j$(nproc) &
           MAKE_PID=$!
-          while [ -z "$(ls -A obj/retro64/build 2>/dev/null)" ] && kill -0 $MAKE_PID 2>/dev/null; do
+          while [ $(ls -1 obj/retro64/build 2>/dev/null | wc -l) -lt 4 ] && kill -0 $MAKE_PID 2>/dev/null; do
             sleep 1
           done
-          sleep 4
+          sleep 3
           kill $MAKE_PID 2>/dev/null || true
           wait $MAKE_PID 2>/dev/null || true
           mkdir -p prec-build
