@@ -112,7 +112,7 @@ jobs:
               if (!data || size == 0 || !Machine) return false;
               memset(data, 0, size);
               mame_file *fp = NULL;
-              file_error filerr = mame_fopen_ram(data, (UINT32)size, OPEN_FLAG_WRITE, &fp);
+              file_error filerr = mame_fopen_ram(data, (uint32_t)size, OPEN_FLAG_WRITE, &fp);
               if (filerr != FILERR_NONE || !fp) return false;
               state_save_error err = state_save_write_file(Machine, fp);
               mame_fclose(fp);
@@ -128,7 +128,7 @@ jobs:
           {
               if (!data || size == 0 || !Machine) return false;
               mame_file *fp = NULL;
-              file_error filerr = mame_fopen_ram(data, (UINT32)size, OPEN_FLAG_READ, &fp);
+              file_error filerr = mame_fopen_ram(data, (uint32_t)size, OPEN_FLAG_READ, &fp);
               if (filerr != FILERR_NONE || !fp) return false;
               state_save_error err = state_save_read_file(Machine, fp);
               mame_fclose(fp);
