@@ -143,15 +143,25 @@ jobs:
           print("Patched save states successfully in", target_file)
           EOF
 
-      - name: Patch 2 - Optimize Makefile for ARMv7 NEON & 3D Performance
+      - name: Patch 2 - Optimize Makefile for Clang ARMv7 NEON & 3D Performance
         run: |
           sed -i 's/-O2/-O3/g' Makefile
-          sed -i 's/PLATCFLAGS += -march=armv7-a -mfpu=neon -mfloat-abi=softfp/PLATCFLAGS += -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -O3 -ffast-math -funsafe-math-optimizations -ftree-vectorize -fomit-frame-pointer -fstrict-aliasing -fno-signed-zeros -fno-trapping-math/g' Makefile
+          sed -i 's/-mstructure-size-boundary=32//g' Makefile
+          sed -i 's/-mthumb-interwork//g' Makefile
+          sed -i 's/-fweb//g' Makefile
+          sed -i 's/-frename-registers//g' Makefile
+          sed -i 's/-fsingle-precision-constant//g' Makefile
+          sed -i 's/PLATCFLAGS += -march=armv7-a -mfpu=neon -mfloat-abi=softfp/PLATCFLAGS += -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -O3 -ffast-math -funsafe-math-optimizations -ftree-vectorize -fomit-frame-pointer -fstrict-aliasing/g' Makefile
 
       - name: Build MAME 2010 Core (ARMv7 NEON + 3D + SaveStates)
         run: |
           export PATH="/opt/android-toolchain-arm/bin:$PATH"
-          make platform=android NATIVE=0 PTR64=0 OPTIMIZE=3 HAVE_NEON=1 FORCE_DRC_C_BACKEND=1 \
+          make platform=android \
+            CC="arm-linux-androideabi-gcc" \
+            CXX="arm-linux-androideabi-g++" \
+            AR="arm-linux-androideabi-ar" \
+            LD="arm-linux-androideabi-g++" \
+            NATIVE=0 PTR64=0 OPTIMIZE=3 HAVE_NEON=1 FORCE_DRC_C_BACKEND=1 \
             ARCHOPTS="-march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -ffast-math -funsafe-math-optimizations -ftree-vectorize -fomit-frame-pointer" \
             maketree emulator -j$(nproc)
 
