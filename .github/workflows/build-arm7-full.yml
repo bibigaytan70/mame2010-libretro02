@@ -148,28 +148,13 @@ jobs:
           sed -i 's/-O2/-O3/g' Makefile
           sed -i 's/PLATCFLAGS += -march=armv7-a -mfpu=neon -mfloat-abi=softfp/PLATCFLAGS += -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -O3 -ffast-math -funsafe-math-optimizations -ftree-vectorize -fomit-frame-pointer -fstrict-aliasing -fno-signed-zeros -fno-trapping-math/g' Makefile
 
-      - name: Build native host buildtools
-        run: |
-          make NATIVE=1 PTR64=1 maketree emulator -j$(nproc) &
-          MAKE_PID=$!
-          while [ $(ls -1 obj/retro64/build 2>/dev/null | wc -l) -lt 4 ] && kill -0 $MAKE_PID 2>/dev/null; do
-            sleep 1
-          done
-          sleep 3
-          kill $MAKE_PID 2>/dev/null || true
-          wait $MAKE_PID 2>/dev/null || true
-          mkdir -p prec-build
-          cp -R obj/retro64/build/* prec-build/
-          ls -lh prec-build/
-          rm -rf obj
-
       - name: Build MAME 2010 Core (ARMv7 NEON + 3D + SaveStates)
         env:
           PATH: /opt/android-toolchain-arm/bin:${{ env.PATH }}
         run: |
-          make platform=android NATIVE=0 PTR64=0 EXTRA_RULES=1 OPTIMIZE=3 HAVE_NEON=1 FORCE_DRC_C_BACKEND=1 \
+          make platform=android NATIVE=0 PTR64=0 OPTIMIZE=3 HAVE_NEON=1 FORCE_DRC_C_BACKEND=1 \
             ARCHOPTS="-march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -ffast-math -funsafe-math-optimizations -ftree-vectorize -fomit-frame-pointer" \
-            -j$(nproc)
+            maketree emulator -j$(nproc)
 
       - name: Strip binary & verify exported symbols
         run: |
